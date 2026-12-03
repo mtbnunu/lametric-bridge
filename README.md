@@ -11,7 +11,7 @@ in a Docker container.
  Calendars (ICS) ───────┤
  Discord bot ───────────┤                ┌─ rules: filter, rename, priority, quiet hours
  Home Assistant ────────┼──► bridge ─────┼─► LaMetric Time (local API v2)
- Android phone ─────────┤   :8787        └─► optional: read aloud via Home Assistant TTS
+ Android phone ─────────┤   :10431       └─► optional: read aloud via Home Assistant TTS
  Any webhook ───────────┘
 ```
 
@@ -43,22 +43,22 @@ adjust it. The main ones:
 
 | Variable | Default | What it is |
 |---|---|---|
-| `CONFIG_PATH` | `/opt/lametric-bridge/config` | Host folder where settings are saved. It's created and given to `PUID:PGID` automatically |
-| `BRIDGE_PORT` | `8787` | Host port for the web UI and API |
+| `DIR_CONFIG` | `/mnt/user/appdata/lametric-bridge/config` | Host folder where settings are saved. It's created and given to `PUID:PGID` automatically |
+| `BRIDGE_PORT` | `10431` | Host port for the web UI and API (the container listens on 8787) |
 | `TZ` | `America/Vancouver` | Time zone for logs |
-| `PUID` / `PGID` | `10001` | Owner of the files in `CONFIG_PATH`; use the same as your other stacks |
+| `PUID` / `PGID` | `99` / `100` | Owner of the files in `DIR_CONFIG` (Unraid's `nobody:users`) |
 | `IMAGE` | `ghcr.io/mtbnunu/lametric-bridge:latest` | Pin a `sha-xxxxxxx` tag to hold a version |
 
-Click **Deploy the stack**, then open `http://192.168.1.125:8787` (or your
+Click **Deploy the stack**, then open `http://192.168.1.125:10431` (or your
 `BRIDGE_PORT`). The first visit asks for the clock's IP address and API key and
 generates an **access token**. Keep the token: you need it to sign in and to call
 the API. Until setup is done, whoever opens the page first can set it up, so do it
 right away.
 
 **Updating:** after a new image is published, open the stack → **Update the stack**
-with **Re-pull image and redeploy** on. Your settings stay in `CONFIG_PATH`.
+with **Re-pull image and redeploy** on. Your settings stay in `DIR_CONFIG`.
 
-**Backups:** back up `CONFIG_PATH/config.yaml`; it holds all settings and secrets.
+**Backups:** back up `DIR_CONFIG/config.yaml`; it holds all settings and secrets.
 
 ### Without Portainer
 
@@ -88,7 +88,7 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 | Rules | Ordered filter/rewrite rules |
 | Advanced (YAML) | The whole configuration as YAML |
 
-The configuration is saved as `config.yaml` in `CONFIG_PATH` on the host,
+The configuration is saved as `config.yaml` in `DIR_CONFIG` on the host,
 readable only by `PUID`. Before anything is
 saved, it's checked: unknown time zones, bad patterns, broken templates and
 missing logins are reported in the save bar, and the running setup stays as it was.
@@ -103,7 +103,7 @@ stack file), and type
 `config/config.example.yaml` is a full example you can paste into the YAML page.
 
 **Access:** with no config yet, whoever opens the page first sets it up, so do the
-setup right after starting the container. Don't expose port 8787 to the internet.
+setup right after starting the container. Don't expose the bridge's port to the internet.
 Use a VPN, or a reverse proxy with HTTPS, if you need it from outside your network.
 
 ## How an alert is shown
@@ -148,7 +148,7 @@ services that can't set headers.
 | `GET /api/device` | The clock's own device info |
 | `GET /health` | No token needed; used by the Docker healthcheck |
 
-Interactive docs are at `http://<host>:8787/docs`.
+Interactive docs are at `http://<host>:10431/docs`.
 
 ## Sources
 
@@ -165,14 +165,18 @@ message, or both.
 ### Proton Mail
 
 Proton has no plain IMAP; it needs **Proton Mail Bridge**, which requires a paid
-plan. `docker-compose.yml` has a commented-out `protonmail-bridge` service:
+plan. The stack includes a `protonmail-bridge` service (`shenxn/protonmail-bridge`),
+reachable only from inside the stack. It starts logged out; log in once from a
+shell on the Docker host:
 
-1. Uncomment it.
-2. Log in once: `docker compose run --rm protonmail-bridge init`, then `login`, then
-   `info` to see the IMAP username and password it generated.
-3. In the web UI: **Email → + Proton (via Proton Mail Bridge)**, and enter that
-   username and password.
-4. Check that image's documentation for the IMAP port it exposes (the preset uses `143`).
+1. `docker stop protonmail-bridge`
+2. `docker run --rm -it -v <DIR_PROTON>:/root shenxn/protonmail-bridge init`, then
+   `login`, then `info` to see the IMAP username and password it generated, then `exit`.
+3. `docker start protonmail-bridge`
+4. In the web UI: **Email → + Proton (via Proton Mail Bridge)**, server
+   `protonmail-bridge`, port `143`, and that username and password.
+
+If you don't use Proton, you can delete the service from the stack.
 
 ### Calendar
 
@@ -210,7 +214,7 @@ Then in Home Assistant:
 # configuration.yaml
 rest_command:
   lametric_android:
-    url: http://BRIDGE_HOST:8787/api/android
+    url: http://BRIDGE_HOST:10431/api/android
     method: post
     headers:
       Authorization: !secret lametric_bridge_auth   # "Bearer <your token>"
@@ -230,7 +234,7 @@ rest_command:
 
 **Option B: MacroDroid (or Tasker), without Home Assistant.** Trigger:
 *Notification Received* for the apps you want. Action: *HTTP Request*, POST to
-`http://BRIDGE_HOST:8787/api/android?token=YOUR_TOKEN` with a JSON body built from
+`http://BRIDGE_HOST:10431/api/android?token=YOUR_TOKEN` with a JSON body built from
 MacroDroid's notification fields:
 `{"app": "<package name>", "title": "<notification title>", "text": "<notification text>"}`.
 
@@ -241,7 +245,7 @@ Send anything from automations through a `rest_command`:
 ```yaml
 rest_command:
   lametric:
-    url: http://BRIDGE_HOST:8787/api/notify
+    url: http://BRIDGE_HOST:10431/api/notify
     method: post
     headers:
       Authorization: !secret lametric_bridge_auth
@@ -251,7 +255,7 @@ rest_command:
           "priority": priority | default("info"), "sticky": sticky | default(false),
           "speak": speak | default(false)} | tojson }}
   lametric_dismiss:
-    url: http://BRIDGE_HOST:8787/api/dismiss
+    url: http://BRIDGE_HOST:10431/api/dismiss
     method: post
     headers:
       Authorization: !secret lametric_bridge_auth
@@ -272,7 +276,7 @@ hours turn speech off for everything below `critical`.
 
 ### Any other webhook
 
-Point a service at `http://BRIDGE_HOST:8787/api/webhooks/<name>?token=YOUR_TOKEN`.
+Point a service at `http://BRIDGE_HOST:10431/api/webhooks/<name>?token=YOUR_TOKEN`.
 Until that name is set up, payloads are only recorded. They're listed on the
 **Webhooks** page under *Received payloads*: click **View** to see one, then
 **Set up**, and write the title and message templates (Jinja2, over `body`, `query`

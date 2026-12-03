@@ -8,30 +8,39 @@ services:
     restart: unless-stopped
     init: true
     ports:
-      - "${BRIDGE_PORT:-8787}:8787"
+      - "${BRIDGE_PORT:-10431}:8787"
     environment:
       TZ: ${TZ:-America/Vancouver}
-      PUID: ${PUID:-10001}
-      PGID: ${PGID:-10001}
+      PUID: ${PUID:-99}
+      PGID: ${PGID:-100}
       LOG_LEVEL: ${LOG_LEVEL:-info}
     volumes:
       # Settings made in the web UI are saved here as config.yaml.
-      - ${CONFIG_PATH:-/opt/lametric-bridge/config}:/config
+      - ${DIR_CONFIG:-/mnt/user/appdata/lametric-bridge/config}:/config
     logging:
       driver: json-file
       options:
         max-size: "10m"
         max-file: "3"
 
-  # Optional: Proton Mail Bridge, so the bridge can read Proton mail (paid Proton plan).
-  # 1. Log in once, from a shell on the Docker host (it's interactive):
-  #      docker run --rm -it -v /opt/lametric-bridge/protonmail:/root shenxn/protonmail-bridge init
-  #    In its prompt: `login`, then `info` for the IMAP username/password, then `exit`.
-  # 2. Uncomment the service below (same folder as PROTON_PATH) and update the stack.
-  # 3. In the bridge's web UI: Email → + Proton, server `protonmail-bridge`, port 143.
-  # protonmail-bridge:
-  #   image: shenxn/protonmail-bridge:latest
-  #   container_name: protonmail-bridge
-  #   restart: unless-stopped
-  #   volumes:
-  #     - ${PROTON_PATH:-/opt/lametric-bridge/protonmail}:/root
+  # Proton Mail Bridge, so the bridge can read Proton mail (paid Proton plan).
+  # Reachable only inside this stack (no host ports). Until it's logged in, the
+  # bridge's Proton mailbox just keeps retrying. To log in once, from a shell on
+  # the Docker host (it's interactive):
+  #   1. docker stop protonmail-bridge
+  #   2. docker run --rm -it -v /mnt/user/appdata/lametric-bridge/protonmail:/root shenxn/protonmail-bridge init
+  #      (same folder as DIR_PROTON). In its prompt: `login`, then `info` for the
+  #      IMAP username/password, then `exit`.
+  #   3. docker start protonmail-bridge
+  #   4. In the bridge's web UI: Email → + Proton, server `protonmail-bridge`, port 143.
+  protonmail-bridge:
+    image: shenxn/protonmail-bridge:latest
+    container_name: protonmail-bridge
+    restart: unless-stopped
+    volumes:
+      - ${DIR_PROTON:-/mnt/user/appdata/lametric-bridge/protonmail}:/root
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
