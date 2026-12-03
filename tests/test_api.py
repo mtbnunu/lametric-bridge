@@ -2,15 +2,18 @@ import pytest
 from fastapi.testclient import TestClient
 
 from bridge.main import create_app
+from bridge.settings import write_raw
+from tests.conftest import BASE
 
 AUTH = {"Authorization": "Bearer secret"}
 
 
 @pytest.fixture
-def client(make_config, fake_lametric):
-    cfg = make_config(
-        android={"apps": {"com.instagram.android": "instagram"}},
-        webhooks={
+def client(tmp_path, fake_lametric):
+    raw = {
+        **BASE,
+        "android": {"apps": {"com.instagram.android": "instagram"}},
+        "webhooks": {
             "bookeo": {
                 "source": "bookeo",
                 "title": "New booking",
@@ -18,8 +21,10 @@ def client(make_config, fake_lametric):
                 "when": "{{ body.type == 'created' }}",
             }
         },
-    )
-    app = create_app(cfg, lametric=fake_lametric, start=False)
+    }
+    path = tmp_path / "config.yaml"
+    write_raw(path, raw)
+    app = create_app(path, lametric_factory=lambda cfg: fake_lametric, start_sources=False)
     with TestClient(app) as c:
         c.fake = fake_lametric
         yield c

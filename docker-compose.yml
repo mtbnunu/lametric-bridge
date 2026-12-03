@@ -9,14 +9,17 @@ services:
     environment:
       TZ: America/Vancouver
       LOG_LEVEL: info
-    env_file: .env          # secrets referenced as ${NAME} in config.yaml
+    # Settings are made in the web UI (http://<host>:8787) and saved in this volume.
     volumes:
-      - ./config:/config:ro
+      - bridge-config:/config
+    # Optional: keep secrets in a .env file and reference them in the config as ${NAME}.
+    # env_file: .env
 
   # Optional: Proton Mail Bridge, so the bridge can read Proton mail over IMAP.
   # Needs a paid Proton plan. First run once interactively to log in:
   #   docker compose run --rm protonmail-bridge init
   # then in its prompt: `login`, then `info` to get the IMAP username/password.
+  # In the web UI, add a "Proton" mailbox with server `protonmail-bridge`.
   # protonmail-bridge:
   #   image: shenxn/protonmail-bridge:latest
   #   container_name: protonmail-bridge
@@ -24,5 +27,6 @@ services:
   #   volumes:
   #     - protonmail:/root
 
-# volumes:
-#   protonmail:
+volumes:
+  bridge-config:
+  # protonmail:

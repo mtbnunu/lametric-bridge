@@ -142,6 +142,8 @@ class ImapWatcher:
                         while not got and not self._stop.is_set() and time.monotonic() - started < IDLE_RENEW_S:
                             got = client.idle_check(timeout=30)
                         client.idle_done()
+                        if self._stop.is_set():
+                            break  # replaced by a reload: let the new watcher report mail
                     else:
                         self._stop.wait(self.account.poll_seconds)
                         client.noop()

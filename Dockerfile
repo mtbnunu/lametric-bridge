@@ -11,8 +11,10 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY bridge ./bridge
 
-RUN useradd --system --uid 10001 bridge
+RUN useradd --system --uid 10001 bridge \
+ && mkdir -p /config && chown bridge:bridge /config
 USER bridge
+VOLUME /config
 
 EXPOSE 8787
 HEALTHCHECK --interval=60s --timeout=5s --start-period=20s \

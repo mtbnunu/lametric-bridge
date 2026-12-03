@@ -19,25 +19,48 @@ in a Docker container.
 
 1. Get the clock's **IP address** (LaMetric app → your device → Wi-Fi) and its
    **API key** (sign in at developer.lametric.com → *Devices*).
-2. Copy the examples and fill them in:
-   ```bash
-   cp .env.example .env
-   ```
-   ```bash
-   cp config/config.example.yaml config/config.yaml
-   ```
-   Put a long random string in `BRIDGE_TOKEN` (for example from `openssl rand -hex 24`).
-3. Start it:
+2. Start the container:
    ```bash
    docker compose up -d --build
    ```
-4. Send a test:
-   ```bash
-   curl -X POST http://localhost:8787/api/notify -H "Authorization: Bearer YOUR_TOKEN" -H "Content-Type: application/json" -d '{"title":"Hello","message":"It works","sound":"notifications:positive1"}'
-   ```
+3. Open `http://<docker-host>:8787` in a browser. The first visit asks for the
+   clock's IP address and API key and generates an **access token**. Keep the token:
+   you need it to sign in to the web UI and to call the API.
+4. Everything else is set up in the web UI, and changes apply as soon as you save,
+   with no restart.
 
-The container reads `config/config.yaml` on start. After editing it, run
-`docker compose restart`.
+## Web UI
+
+| Page | What you set there |
+|---|---|
+| Dashboard | Clock connection, which sources are running, send a test alert, dismiss all, recent alerts and why any were dropped |
+| Clock & general | Clock IP/API key (with a connection test), time zone, access token, quiet hours |
+| Email | Gmail / Proton / other IMAP mailboxes, with a login test |
+| Calendars | iCal links and how many minutes before events to alert, with a feed test |
+| Discord | Bot token, channels, mentions |
+| Android phone | Which apps' notifications get through; quick-add for common apps; recently received notifications with one-click “Add”; forwarding instructions |
+| Webhooks | Named webhook URLs and their templates; payloads received on any URL, with a “Set up” button |
+| Home Assistant & speech | Read-aloud through Home Assistant (with a test), and ready-to-paste `rest_command` snippets |
+| Alert styles | Per-source label, priority, sound, icon, stay-until-pressed, read aloud |
+| Rules | Ordered filter/rewrite rules |
+| Advanced (YAML) | The whole configuration as YAML |
+
+The configuration is saved in the `bridge-config` Docker volume as
+`/config/config.yaml`, readable only by the container's user. Before anything is
+saved, it's checked: unknown time zones, bad patterns, broken templates and
+missing logins are reported in the save bar, and the running setup stays as it was.
+
+**Secrets** (API key, passwords, tokens, calendar links) are never sent back to the
+browser. They show as `********`; leave them alone to keep the stored value.
+
+**Environment variables are optional.** To keep a secret out of the config file, put
+it in `.env`, uncomment `env_file: .env` in `docker-compose.yml`, and type
+`${NAME}` into the field in the UI (e.g. `${GMAIL_APP_PASSWORD}`).
+`config/config.example.yaml` is a full example you can paste into the YAML page.
+
+**Access:** with no config yet, whoever opens the page first sets it up, so do the
+setup right after starting the container. Don't expose port 8787 to the internet.
+Use a VPN, or a reverse proxy with HTTPS, if you need it from outside your network.
 
 ## How an alert is shown
 
@@ -52,8 +75,8 @@ Each notification has a `title` and `message`, shown as two frames, plus:
 | `speak` | `true` / `false` | Read it aloud (see [Read aloud](#read-aloud)) |
 | `lifetime_s` | seconds | How long the clock keeps it queued if you don't see it |
 
-Fields not given come from `sources.<source>` in the config, then `sources.default`.
-`rules` then run in order on every alert and can drop it, move it to another
+Fields not given come from the alert's style (**Alert styles** page), then the `default` style.
+**Rules** then run in order on every alert and can drop it, move it to another
 source, rewrite its text, or change any field. Quiet hours hold back low-priority
 alerts and silence the rest, except `critical`.
 
@@ -88,11 +111,12 @@ Interactive docs are at `http://<host>:8787/docs`.
 ### Gmail
 
 Turn on 2-step verification, then create an **App Password** (Google Account →
-Security → App passwords) and put it in `GMAIL_APP_PASSWORD`. The example config
-already has a `gmail` entry. Only mail that arrives after the bridge starts is
-announced, and messages are read without being marked as read.
+Security → App passwords). In the web UI: **Email → + Gmail**, enter your address
+and the App Password, then **Test login**. Only mail that arrives after the bridge
+starts is announced, and messages are read without being marked as read.
 
-`preview: subject | body | both` chooses what is shown under the sender's name.
+“Show” chooses what appears under the sender's name: subject, the start of the
+message, or both.
 
 ### Proton Mail
 
@@ -102,24 +126,26 @@ plan. `docker-compose.yml` has a commented-out `protonmail-bridge` service:
 1. Uncomment it.
 2. Log in once: `docker compose run --rm protonmail-bridge init`, then `login`, then
    `info` to see the IMAP username and password it generated.
-3. Put that password in `PROTON_BRIDGE_PASSWORD` and uncomment the `proton` entry
-   under `imap:` in the config.
-4. Check that image's documentation for the IMAP port it exposes (the example uses `143`).
+3. In the web UI: **Email → + Proton (via Proton Mail Bridge)**, and enter that
+   username and password.
+4. Check that image's documentation for the IMAP port it exposes (the preset uses `143`).
 
 ### Calendar
 
 Any calendar with an ICS link works. For Google Calendar: Settings → your
-calendar → *Integrate calendar* → **Secret address in iCal format**. `lead_minutes:
-[10, 0]` alerts 10 minutes before and at the start. Calendar alerts default to
-sticky so you have to acknowledge them.
+calendar → *Integrate calendar* → **Secret address in iCal format**. Paste it in
+**Calendars → + Add calendar**. “10, 0” alerts 10 minutes before and at the start.
+To make calendar alerts stay until you press the button, add a `calendar` entry in
+**Alert styles** with “Stay until button pressed” set to Yes.
 
 ### Discord
 
-1. discord.com/developers → *New Application* → *Bot*: copy the token into
-   `DISCORD_BOT_TOKEN` and switch on **Message Content Intent**.
+1. discord.com/developers → *New Application* → *Bot*: copy the token and switch on
+   **Message Content Intent**.
 2. Invite the bot to your server (OAuth2 → URL generator → scope `bot`,
    permission *Read Messages/View Channels*).
-3. Set `discord.enabled: true`. Narrow it with `channels` or `mentions_only`.
+3. In the web UI's **Discord** page, paste the token and turn the bot on. Narrow it
+   to certain channels, or to messages that mention you.
 
 A bot sees only servers it's in and DMs sent to the bot. **Your own personal DMs**
 can't be read through Discord's API without breaking its terms, so forward those
@@ -195,24 +221,26 @@ If you want a `notify.*` service instead, the `rest` notify platform pointed at
 
 The clock can only play its built-in sounds, so speech goes through Home
 Assistant: set up a TTS engine there (e.g. Piper), create a long-lived access
-token (your profile → Security), and fill in the `tts:` section. Any alert with
-`speak: true` is then spoken on `media_player`. Quiet hours turn speech off for
-everything below `critical`.
+token (your profile → Security), and fill in **Home Assistant & speech → Read
+alerts aloud**, then **Test speech**. Any alert with “Read aloud” on (from its
+style, a rule, or `speak: true` in an API call) is spoken on that speaker. Quiet
+hours turn speech off for everything below `critical`.
 
 ### Any other webhook
 
 Point a service at `http://BRIDGE_HOST:8787/api/webhooks/<name>?token=YOUR_TOKEN`.
-Until `webhooks.<name>` exists in the config, payloads are only captured. Read one
-at `/api/webhooks/<name>/last`, then write `title` and `message` templates (Jinja2,
-over `body`, `query` and `headers`). `when` can skip calls you don't care about,
-e.g. `when: "{{ body.type == 'created' }}"`.
+Until that name is set up, payloads are only recorded. They're listed on the
+**Webhooks** page under *Received payloads*: click **View** to see one, then
+**Set up**, and write the title and message templates (Jinja2, over `body`, `query`
+and `headers`). “Only when” can skip calls you don't care about, e.g.
+`{{ body.type == 'created' }}`.
 
 ## Services without a public API
 
 | Service | Route |
 |---|---|
-| **Bookeo** | Bookeo offers webhooks through its API. Point one at `/api/webhooks/bookeo`, then adjust the `bookeo` templates in the config to the real payload (the example's field names are placeholders). Or forward its booking emails / app notifications |
-| **Elavon / talech** | Turn on payment email notifications; the `talech / Elavon` rule in the example config moves matching emails to the `payments` source. Or forward the app's notifications |
+| **Bookeo** | Bookeo offers webhooks through its API. Point one at `/api/webhooks/bookeo`, then set it up from the payload it sends (Webhooks → Received payloads). Or forward its booking emails / app notifications |
+| **Elavon / talech** | Turn on payment email notifications; a rule (sender matches `talech|elavon`, then set source `payments`) turns those emails into payment alerts. `config/config.example.yaml` has this and the rules below. Or forward the app's notifications |
 | **ADP Workforce Now** | Turn on email notifications for time-off requests and punches, and forward the ADP Mobile app's notifications. The example rules make time-off requests sticky |
 | **Ring** (armed / disarmed) | Forward the Ring app's notifications (`com.ringapp`), or use the `ring-mqtt` add-on in Home Assistant and send alarm state changes through `rest_command.lametric` |
 
@@ -235,4 +263,10 @@ python3 -m venv .venv
 .venv/bin/pytest
 ```
 
-Run without Docker: `BRIDGE_CONFIG=config/config.yaml .venv/bin/python -m bridge.main`.
+Run without Docker (the web UI is then at http://localhost:8787):
+
+```bash
+BRIDGE_CONFIG=./data/config.yaml .venv/bin/python -m bridge.main
+```
+
+The web UI is plain HTML/CSS/JavaScript in `bridge/static/`, with no build step.

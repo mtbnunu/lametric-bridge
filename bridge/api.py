@@ -7,6 +7,7 @@ import secrets
 from collections import defaultdict, deque
 from typing import Any, Optional
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel
 
@@ -21,7 +22,20 @@ _captured: dict[str, deque[dict[str, Any]]] = defaultdict(lambda: deque(maxlen=1
 
 
 def _state(request: Request):
-    return request.app.state.bridge
+    """The live bridge; 503 until the first-run setup has been done in the web UI."""
+    bridge = request.app.state.bridge
+    if not bridge.configured:
+        detail = bridge.error or "not set up yet: open the web UI"
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail)
+    return bridge
+
+
+async def _device(call):
+    """Run a call to the clock, turning connection problems into a 502."""
+    try:
+        return await call
+    except httpx.HTTPError as exc:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"LaMetric: {exc or type(exc).__name__}") from exc
 
 
 async def require_token(request: Request, token: Optional[str] = Query(default=None)) -> None:
@@ -70,7 +84,8 @@ async def _body(request: Request) -> Any:
 
 @router.get("/health")
 async def health(request: Request) -> dict[str, Any]:
-    return {"ok": True, "sources": _state(request).running_sources()}
+    bridge = request.app.state.bridge
+    return {"ok": True, "configured": bridge.configured, "sources": bridge.running_sources()}
 
 
 @router.post("/api/notify", dependencies=[Depends(require_token)])
@@ -119,31 +134,31 @@ async def webhook_last(name: str) -> list[dict[str, Any]]:
 
 @router.get("/api/history", dependencies=[Depends(require_token)])
 async def history(request: Request, limit: int = 50) -> list[Notification]:
-    return list(_state(request).dispatcher.history)[:limit]
+    return list(_state(request).history)[:limit]
 
 
 @router.get("/api/device", dependencies=[Depends(require_token)])
 async def device(request: Request) -> dict[str, Any]:
-    return await _state(request).lametric.info()
+    return await _device(_state(request).lametric.info())
 
 
 @router.get("/api/notifications", dependencies=[Depends(require_token)])
 async def queue(request: Request) -> list[dict[str, Any]]:
     """What is waiting on the clock right now."""
-    return await _state(request).lametric.queue()
+    return await _device(_state(request).lametric.queue())
 
 
 @router.delete("/api/notifications", dependencies=[Depends(require_token)])
 async def dismiss_all(request: Request) -> dict[str, int]:
-    return {"dismissed": await _state(request).lametric.dismiss_all()}
+    return {"dismissed": await _device(_state(request).lametric.dismiss_all())}
 
 
 @router.post("/api/dismiss", dependencies=[Depends(require_token)])
 async def dismiss_all_post(request: Request) -> dict[str, int]:
     """Same as DELETE /api/notifications, for senders that can only POST."""
-    return {"dismissed": await _state(request).lametric.dismiss_all()}
+    return {"dismissed": await _device(_state(request).lametric.dismiss_all())}
 
 
 @router.delete("/api/notifications/{notification_id}", dependencies=[Depends(require_token)])
 async def dismiss(notification_id: str, request: Request) -> dict[str, bool]:
-    return {"dismissed": await _state(request).lametric.dismiss(notification_id)}
+    return {"dismissed": await _device(_state(request).lametric.dismiss(notification_id))}
