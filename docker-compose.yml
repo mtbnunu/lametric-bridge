@@ -1,32 +1,37 @@
+# Portainer stack (or plain `docker compose up -d`).
+# Every ${VAR} can be set in Portainer's stack "Environment variables";
+# see stack.env.example for the list and defaults.
 services:
   lametric-bridge:
-    build: .
-    image: lametric-bridge:latest
-    container_name: lametric-bridge
+    image: ${IMAGE:-ghcr.io/mtbnunu/lametric-bridge:latest}
+    container_name: ${CONTAINER_NAME:-lametric-bridge}
     restart: unless-stopped
+    init: true
     ports:
-      - "8787:8787"
+      - "${BRIDGE_PORT:-8787}:8787"
     environment:
-      TZ: America/Vancouver
-      LOG_LEVEL: info
-    # Settings are made in the web UI (http://<host>:8787) and saved in this volume.
+      TZ: ${TZ:-America/Vancouver}
+      PUID: ${PUID:-10001}
+      PGID: ${PGID:-10001}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
     volumes:
-      - bridge-config:/config
-    # Optional: keep secrets in a .env file and reference them in the config as ${NAME}.
-    # env_file: .env
+      # Settings made in the web UI are saved here as config.yaml.
+      - ${CONFIG_PATH:-/opt/lametric-bridge/config}:/config
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
-  # Optional: Proton Mail Bridge, so the bridge can read Proton mail over IMAP.
-  # Needs a paid Proton plan. First run once interactively to log in:
-  #   docker compose run --rm protonmail-bridge init
-  # then in its prompt: `login`, then `info` to get the IMAP username/password.
-  # In the web UI, add a "Proton" mailbox with server `protonmail-bridge`.
+  # Optional: Proton Mail Bridge, so the bridge can read Proton mail (paid Proton plan).
+  # 1. Log in once, from a shell on the Docker host (it's interactive):
+  #      docker run --rm -it -v /opt/lametric-bridge/protonmail:/root shenxn/protonmail-bridge init
+  #    In its prompt: `login`, then `info` for the IMAP username/password, then `exit`.
+  # 2. Uncomment the service below (same folder as PROTON_PATH) and update the stack.
+  # 3. In the bridge's web UI: Email → + Proton, server `protonmail-bridge`, port 143.
   # protonmail-bridge:
   #   image: shenxn/protonmail-bridge:latest
   #   container_name: protonmail-bridge
   #   restart: unless-stopped
   #   volumes:
-  #     - protonmail:/root
-
-volumes:
-  bridge-config:
-  # protonmail:
+  #     - ${PROTON_PATH:-/opt/lametric-bridge/protonmail}:/root

@@ -15,19 +15,62 @@ in a Docker container.
  Any webhook ───────────┘
 ```
 
-## Quick start
+## Deploy with Portainer
 
-1. Get the clock's **IP address** (LaMetric app → your device → Wi-Fi) and its
-   **API key** (sign in at developer.lametric.com → *Devices*).
-2. Start the container:
-   ```bash
-   docker compose up -d --build
-   ```
-3. Open `http://<docker-host>:8787` in a browser. The first visit asks for the
-   clock's IP address and API key and generates an **access token**. Keep the token:
-   you need it to sign in to the web UI and to call the API.
-4. Everything else is set up in the web UI, and changes apply as soon as you save,
-   with no restart.
+The image is built by GitHub Actions on every push to `main` and published to
+`ghcr.io/mtbnunu/lametric-bridge` (amd64 and arm64), so Portainer only has to
+pull it.
+
+**1. Let Portainer pull the image (one-time).** The repository is private, so the
+image is too. Create a GitHub personal access token (classic) with only the
+`read:packages` scope (github.com → Settings → Developer settings → Personal
+access tokens). In Portainer: **Registries → Add registry → Custom registry**:
+
+- Name: `ghcr`
+- Registry URL: `ghcr.io`
+- Authentication: on. Username: `mtbnunu`. Password: the token.
+
+**2. Create the stack.** **Stacks → Add stack**, name it `lametric-bridge`, then either:
+
+- **Web editor:** paste `docker-compose.yml`, or
+- **Repository:** URL `https://github.com/mtbnunu/lametric-bridge`, reference
+  `refs/heads/main`, compose path `docker-compose.yml`, with authentication (the
+  same username, and a token that can read the repository). This lets Portainer
+  redeploy by itself when the repository changes (*GitOps updates*).
+
+Under **Environment variables → Advanced mode**, paste `stack.env.example` and
+adjust it. The main ones:
+
+| Variable | Default | What it is |
+|---|---|---|
+| `CONFIG_PATH` | `/opt/lametric-bridge/config` | Host folder where settings are saved. It's created and given to `PUID:PGID` automatically |
+| `BRIDGE_PORT` | `8787` | Host port for the web UI and API |
+| `TZ` | `America/Vancouver` | Time zone for logs |
+| `PUID` / `PGID` | `10001` | Owner of the files in `CONFIG_PATH`; use the same as your other stacks |
+| `IMAGE` | `ghcr.io/mtbnunu/lametric-bridge:latest` | Pin a `sha-xxxxxxx` tag to hold a version |
+
+Click **Deploy the stack**, then open `http://192.168.1.125:8787` (or your
+`BRIDGE_PORT`). The first visit asks for the clock's IP address and API key and
+generates an **access token**. Keep the token: you need it to sign in and to call
+the API. Until setup is done, whoever opens the page first can set it up, so do it
+right away.
+
+**Updating:** after a new image is published, open the stack → **Update the stack**
+with **Re-pull image and redeploy** on. Your settings stay in `CONFIG_PATH`.
+
+**Backups:** back up `CONFIG_PATH/config.yaml`; it holds all settings and secrets.
+
+### Without Portainer
+
+```bash
+docker compose up -d
+```
+
+To build the image on the host instead of pulling it:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+```
 
 ## Web UI
 
@@ -45,8 +88,8 @@ in a Docker container.
 | Rules | Ordered filter/rewrite rules |
 | Advanced (YAML) | The whole configuration as YAML |
 
-The configuration is saved in the `bridge-config` Docker volume as
-`/config/config.yaml`, readable only by the container's user. Before anything is
+The configuration is saved as `config.yaml` in `CONFIG_PATH` on the host,
+readable only by `PUID`. Before anything is
 saved, it's checked: unknown time zones, bad patterns, broken templates and
 missing logins are reported in the save bar, and the running setup stays as it was.
 
@@ -54,7 +97,8 @@ missing logins are reported in the save bar, and the running setup stays as it w
 browser. They show as `********`; leave them alone to keep the stored value.
 
 **Environment variables are optional.** To keep a secret out of the config file, put
-it in `.env`, uncomment `env_file: .env` in `docker-compose.yml`, and type
+it in the stack's environment variables (also add it under `environment:` in the
+stack file), and type
 `${NAME}` into the field in the UI (e.g. `${GMAIL_APP_PASSWORD}`).
 `config/config.example.yaml` is a full example you can paste into the YAML page.
 
