@@ -1,0 +1,160 @@
+# Copy to config/config.yaml and edit. ${NAME} is read from the environment (.env).
+# ${NAME:-default} uses a default when the variable isn't set.
+
+# Used for quiet hours and calendar times. If your Python tz data doesn't know
+# about a zone change yet, any zone with the right offset works, e.g.
+# America/Dawson_Creek (UTC-7 all year).
+timezone: America/Vancouver
+
+lametric:
+  host: 192.168.1.50            # the clock's IP: LaMetric app > device > Wi-Fi
+  api_key: ${LAMETRIC_API_KEY}  # developer.lametric.com > Devices
+  # port: 8080
+  # max_text: 140
+  # title_frame: true           # title and message as two frames; false = "title: message"
+
+server:
+  token: ${BRIDGE_TOKEN}        # every API call must send this
+  dedup_seconds: 60
+
+quiet_hours:
+  enabled: true
+  start: "23:00"
+  end: "07:00"
+  min_priority: warning         # info alerts are held back; warnings show silently; critical rings
+
+# Defaults per source. A notification's own settings win; "default" applies to all.
+# Icons: pick ids at https://developer.lametric.com/icons (e.g. "i1234" still, "a1234" animated).
+# Sounds: "notifications:<id>" or "alarms:<id>"; "" = silent.
+sources:
+  default:
+    priority: info
+    sound: ""
+    lifetime_s: 3600
+  gmail:
+    label: Gmail
+    icon: ""                    # fill in an icon id
+    sound: notifications:letter_email
+  proton:
+    label: Proton
+    sound: notifications:letter_email
+  calendar:
+    label: Cal
+    priority: warning
+    sticky: true
+    sound: notifications:notification
+  discord:
+    label: Discord
+    sound: notifications:knock-knock
+  instagram:
+    label: IG
+    sound: notifications:knock-knock
+  homeassistant:
+    label: HA
+  bookeo:
+    label: Booking
+    sticky: true
+    sound: notifications:cash
+    speak: true
+  payments:
+    label: Paid
+    sound: notifications:cash
+  adp:
+    label: ADP
+  ring:
+    label: Ring
+    priority: warning
+    sound: notifications:open_door
+    speak: true
+
+# Rules run in order on every notification. match: case-insensitive regexes.
+# set: title/message can use {title} {message} {sender} {source} {app} {match[1]}.
+rules:
+  - name: ignore newsletters
+    match: { source: gmail|proton, message: "unsubscribe|newsletter" }
+    drop: true
+
+  - name: talech / Elavon payment emails
+    match: { sender: "talech|elavon", message: "(payment|sale|refund)" }
+    set: { source: payments, title: "Payment", message: "{message}" }
+    stop: true
+
+  - name: ADP emails
+    match: { sender: "adp\\.com" }
+    set: { source: adp }
+
+  - name: ADP time-off requests are important
+    match: { source: adp, message: "time.?off" }
+    set: { priority: warning, sticky: true }
+
+  - name: Ring arm / disarm
+    match: { source: ring, message: "(armed|disarmed)" }
+    set: { message: "{match[1]}" }
+
+# Read alerts aloud through Home Assistant (tts.speak). Only notifications with
+# speak: true are spoken (set it per source above, per rule, or per API call).
+tts:
+  enabled: false
+  ha_url: http://homeassistant.local:8123
+  ha_token: ${HA_TOKEN:-}
+  tts_entity: tts.piper
+  media_player: media_player.kitchen_speaker
+  template: "{label} {title}. {message}"
+
+# New mail. Only mail arriving after start-up is announced; nothing is marked read.
+imap:
+  - name: gmail
+    source: gmail
+    host: imap.gmail.com
+    username: you@gmail.com
+    password: ${GMAIL_APP_PASSWORD}   # an App Password, not your Google password
+    preview: both                     # subject | body | both
+
+  # Proton Mail through Proton Mail Bridge (see docker-compose.yml).
+  # - name: proton
+  #   source: proton
+  #   host: protonmail-bridge
+  #   port: 143
+  #   tls: starttls
+  #   verify_tls: false              # Proton Bridge uses a self-signed certificate
+  #   username: you@proton.me
+  #   password: ${PROTON_BRIDGE_PASSWORD}   # the password Proton Bridge shows, not your account's
+
+calendars:
+  - name: personal
+    url: ${GOOGLE_CALENDAR_ICS_URL}   # Google Calendar > Settings > calendar > "Secret address in iCal format"
+    lead_minutes: [10, 0]
+
+discord:
+  enabled: false
+  token: ${DISCORD_BOT_TOKEN:-}
+  dms: true
+  channels: []                        # channel ids; empty = all the bot can read
+  mentions_only: false
+  # user_id: 123456789012345678       # your id, so mentions_only also catches @you
+
+# Phone notifications forwarded to POST /api/android. Only listed apps get through.
+# To find an app's package name, forward one notification and open
+# GET /api/webhooks/android/last.
+android:
+  only_listed: true
+  apps:
+    com.instagram.android: instagram
+    com.discord: discord
+    com.ringapp: ring
+    com.adpmobile.android: adp
+    # add talech / Bookeo / others here once you've seen their package names
+
+# Services that push JSON to POST /api/webhooks/<name>. Templates are Jinja2 over
+# body / query / headers. Post to a name that isn't listed here and the payload
+# is kept (not shown) at GET /api/webhooks/<name>/last, to help you write one.
+webhooks:
+  bookeo:
+    source: bookeo
+    # Placeholder fields: check a real payload at /api/webhooks/bookeo/last and adjust.
+    title: "New booking"
+    message: "{{ body.customer.firstName | default('') }} {{ body.customer.lastName | default('') }} · {{ body.productName | default(body.title | default('')) }} {{ body.startTime | default('') }}"
+
+  generic:
+    title: "{{ body.title | default('') }}"
+    message: "{{ body.message | default(body.text | default('')) }}"
